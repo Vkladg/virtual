@@ -92,6 +92,10 @@ function createVirtualizerBase<
   virtualizerWritable = writable(virtualizer, () => {
     subscribed = true
     setOptions({})
+    // The element can be gone by the first render: let it go.
+    tick().then(() => {
+      if (subscribed) virtualizer._willUpdate()
+    })
     const cleanup = virtualizer._didMount()
     return () => {
       subscribed = false
