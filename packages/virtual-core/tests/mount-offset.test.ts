@@ -422,3 +422,59 @@ describe('an attached element reset to 0 without a scroll event', () => {
     expect(v.scrollOffset).toBe(200)
   })
 })
+
+describe('attaching before the list is drawn', () => {
+  test.each([
+    ['a position inside the list', 1000, 1000],
+    ['the end of the list for a position past it', 9999, 4600],
+  ])('goes to %s once the list is drawn', (_, initialOffset, offset) => {
+    const el = makeScrollElement(0, 400)
+    const { v } = makeVirtualizer(() => el, initialOffset)
+    v.setOptions({ ...v.options, enabled: false })
+    v._willUpdate()
+
+    v.setOptions({ ...v.options, enabled: true })
+    v._willUpdate()
+    expect(el.scrollTop).toBe(0)
+
+    Object.defineProperty(el, 'scrollHeight', { value: v.getTotalSize() })
+    v._willUpdate()
+    expect(el.scrollTop).toBe(offset)
+  })
+
+  test('leaves a scroll that the app writes after the list is drawn', () => {
+    const el = makeScrollElement(0, 400)
+    const { v } = makeVirtualizer(() => el, 1000)
+    v._willUpdate()
+
+    Object.defineProperty(el, 'scrollHeight', { value: v.getTotalSize() })
+    el.scrollTop = 300
+    v._willUpdate()
+    expect(el.scrollTop).toBe(300)
+  })
+
+  test('does not move a list that is drawn in a later frame', async () => {
+    const el = makeScrollElement(0, 400)
+    const { v } = makeVirtualizer(() => el, 1000)
+    v._willUpdate()
+    await new Promise(requestAnimationFrame)
+
+    Object.defineProperty(el, 'scrollHeight', { value: v.getTotalSize() })
+    v._willUpdate()
+    expect(el.scrollTop).toBe(0)
+  })
+
+  test('does not go to an offset that a render read earlier', () => {
+    const el = makeScrollElement(0, 400)
+    const { v } = makeVirtualizer(
+      () => el,
+      () => 1000,
+    )
+    v.getVirtualItems()
+    v._willUpdate()
+
+    Object.defineProperty(el, 'scrollHeight', { value: v.getTotalSize() })
+    v._willUpdate()
+    expect(el.scrollTop).toBe(0)
+  })
+})

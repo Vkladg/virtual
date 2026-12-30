@@ -727,8 +727,12 @@ export class Virtualizer<
   // `paddingEnd` short of the target (#1258). `_willUpdate` re-issues the
   // write once the sizer has caught up; the clamped read-back keeps it
   // pending, any other scroll event (a real gesture) cancels it.
-  private _clampedAdjustment: { target: number; maxAtWrite: number } | null =
-    null
+  // `mountedAt` is where the write of the initial offset left the element.
+  private _clampedAdjustment: {
+    target: number
+    maxAtWrite: number
+    mountedAt?: number | null
+  } | null = null
   shouldAdjustScrollPositionOnItemSizeChange:
     | undefined
     | ((
@@ -1335,6 +1339,7 @@ export class Virtualizer<
         this.targetWindow = this.scrollElement?.window ?? null
       }
 
+      const hasOffset = this.scrollOffset !== null
       // Start where the element already is (#1479). A render can read the
       // default `initialOffset` before the element attaches, and the mount
       // write below would send the element back to it.
@@ -1559,7 +1564,21 @@ export class Virtualizer<
         }
       }
 
-      this._scrollToOffset(this.getScrollOffset())
+      const offset = this.getScrollOffset()
+      const clamped = hasOffset ? null : this._clampedBy(offset)
+      this._scrollToOffset(offset)
+      if (offset > 0 && clamped !== null) {
+        // The list may not be drawn yet. Try again until the next frame.
+        this._clampedAdjustment = {
+          ...clamped,
+          mountedAt: this._readElementOffset(),
+        }
+        this.targetWindow?.requestAnimationFrame?.(() => {
+          if (this._clampedAdjustment?.mountedAt != null) {
+            this._clampedAdjustment = null
+          }
+        })
+      }
       // The rect observer has notified already; reading what follows the
       // list can change the range again.
       this._readTrailing(this._elementMaxScrollOffset())
@@ -1673,13 +1692,24 @@ export class Virtualizer<
     const clamped = this._clampedAdjustment
     if (clamped !== null) {
       const { target, maxAtWrite } = clamped
+      if (
+        clamped.mountedAt != null &&
+        clamped.mountedAt !== this._readElementOffset()
+      ) {
+        // The app has scrolled since.
+        this._clampedAdjustment = null
+        return
+      }
       const max = this.getMaxScrollOffset()
       if (max > maxAtWrite + 0.5) {
         // Still short (the sizer grew only partially): stay pending against
         // the new max so the next opportunity retries.
         this._clampedAdjustment =
-          target > max + 0.5 ? { target, maxAtWrite: max } : null
+          target > max + 0.5 ? { ...clamped, maxAtWrite: max } : null
         this._scrollToOffset(target)
+        if (this._clampedAdjustment?.mountedAt != null) {
+          this._clampedAdjustment.mountedAt = this._readElementOffset()
+        }
         return
       }
     }
