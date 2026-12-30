@@ -15,6 +15,7 @@ import {
   mergeProps,
   onCleanup,
   onMount,
+  untrack,
 } from 'solid-js'
 import { createStore, reconcile } from 'solid-js/store'
 import type {
@@ -46,6 +47,7 @@ function createVirtualizerBase<
     instance.getVirtualItems(),
   )
   const [totalSize, setTotalSize] = createSignal(instance.getTotalSize())
+  let updatePending = false
 
   const handler = {
     get(
@@ -57,6 +59,16 @@ function createVirtualizerBase<
           return () => virtualItems
         case 'getTotalSize':
           return () => totalSize()
+        // An effect of the app can run before the one below that attaches the
+        // scroll element.
+        case 'scrollToIndex':
+        case 'scrollToOffset':
+        case 'scrollToEnd':
+        case 'scrollBy':
+          return (...args: Array<any>) => {
+            if (updatePending) untrack(instance._willUpdate)
+            return (target[prop] as (...args: Array<any>) => void)(...args)
+          }
         default:
           return Reflect.get(target, prop)
       }
@@ -94,7 +106,11 @@ function createVirtualizerBase<
     setTotalSize(instance.getTotalSize())
     // After the render: a scroll write made before it is clamped to the old
     // height of the list.
-    createEffect(() => virtualizer._willUpdate())
+    updatePending = true
+    createEffect(() => {
+      updatePending = false
+      virtualizer._willUpdate()
+    })
   })
 
   return virtualizer
